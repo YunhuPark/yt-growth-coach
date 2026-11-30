@@ -7,7 +7,7 @@
 - **구조와 규칙**: "코드 구조"(편집기·채널·공통의 경계를 린트가 지킴), `DESIGN.md`(화면 규칙).
 
 <p align="center">
-  <img src="docs/demo.gif" alt="ClipLab 데모 — 영상 편집 1단계에서 시청 지속 분석 선택, 예시 데이터로 분석, 이탈 구간 결과" width="800">
+  <img src="docs/demo.gif" alt="ClipLab 데모 — 영상 편집 1단계에서 시청 지속 분석 선택, 예시 데이터로 분석, 도입 이탈 34.7% 결과" width="960">
 </p>
 
 <p align="center"><sub>1단계에서 <b>시청 지속 분석</b> 선택 → 예시 데이터로 분석 → 도입 이탈 34.7%와 급락 구간 확인 (<a href="https://yt-growth-coach.vercel.app">공개 데모</a> 화면)</sub></p>
