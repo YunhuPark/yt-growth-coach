@@ -32,13 +32,13 @@ after(() => {
 beforeEach(() => {
   calls = [];
   delete process.env.YOUTUBE_API_KEY;
-  mock.method(globalThis, "fetch", async (input: unknown) => {
+  mock.method(globalThis, "fetch", async (input: unknown, init: RequestInit = {}) => {
     const url = new URL(String(input));
     calls.push(url.hostname + url.pathname);
     if (url.hostname === "oauth2.googleapis.com") {
       return new Response(JSON.stringify({ error: "invalid_grant", error_description: "Token has been expired or revoked." }), { status: 400 });
     }
-    return new Response(JSON.stringify({ ok: true, key: url.searchParams.get("key") }), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ ok: true, key: new Headers(init.headers).get("x-goog-api-key") }), { status: 200, headers: { "Content-Type": "application/json" } });
   });
 });
 
@@ -60,7 +60,7 @@ describe("gget with a sign-in Google refuses", () => {
   it("says plainly that the sign-in has expired when nothing else can do the read", async () => {
     await assert.rejects(
       google.gget("https://www.googleapis.com/youtube/analytics", {}, {}),
-      (e: unknown) => e instanceof google.GoogleApiError && e.status === 401 && /다시 로그인/.test(e.message) && /invalid_grant/.test(e.message),
+      (e: unknown) => e instanceof google.GoogleApiError && e.status === 401 && /다시 로그인/.test(e.message) && !/invalid_grant/.test(e.message),
     );
     await assert.rejects(google.gget("https://www.googleapis.com/youtube/v3/videos", {}, { allowApiKey: true }), /다시 로그인/, "an allowed key does not exist here");
   });
