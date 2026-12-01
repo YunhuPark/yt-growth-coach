@@ -3,13 +3,17 @@ import { DEMO_REFUSAL } from "@/lib/shared/demo";
 
 /**
  * In the public demo (NEXT_PUBLIC_DEMO=1) nothing that needs the server to work for a visitor is available: every API route answers
- * 403 and the channel dashboard goes back to the front page. Anywhere else this does nothing but block cross-site writes.
+ * 403 and the channel dashboard goes back to the front page. Full mode is local-only:
+ * reject non-loopback authorities before handlers, then block cross-site writes.
  */
 export function proxy(request: NextRequest) {
   if (process.env.NEXT_PUBLIC_DEMO === "1") {
     if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: DEMO_REFUSAL }, { status: 403 });
     return NextResponse.redirect(new URL("/", request.url));
   }
+  // A same-origin browser request can still come from an attacker-owned name
+  // after DNS rebinding. Neither Host nor Origin may define our trusted names.
+  if (!hasLocalAuthority(request)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   // Local runs have no auth in front of the ~30 API routes. Binding the dev server to 127.0.0.1 keeps other
   // machines off it, but a page the user visits can still make a "simple" cross-site request (text/plain form
   // post, no preflight) to localhost:3000/api/collect and trigger the work even though it cannot read the reply.
@@ -31,17 +35,32 @@ function isSameOrigin(request: NextRequest): boolean {
   if (site && site !== "same-origin" && site !== "none") return false;
   const origin = request.headers.get("origin");
   if (!origin) return true; // curl, server-to-server, same-origin GET: nothing to compare
-  let originHost: string;
+  let originUrl: URL;
   try {
-    originHost = new URL(origin).host;
+    originUrl = new URL(origin);
   } catch {
     return false;
   }
-  const ownHosts = [request.nextUrl.host, request.headers.get("host")].filter((h): h is string => Boolean(h));
-  return ownHosts.some((host) => hostMatches(originHost, host));
+  return originUrl.protocol === request.nextUrl.protocol && hostMatches(originUrl.host, request.nextUrl.host);
 }
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
+
+function hasLocalAuthority(request: NextRequest): boolean {
+  const { host, protocol } = request.nextUrl;
+  if (protocol !== "http:" && protocol !== "https:") return false;
+  const isLocal = (authority: string) => /^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(authority);
+  if (!isLocal(host)) return false;
+  const headerHost = request.headers.get("host");
+  if (headerHost === null) return true;
+  if (!isLocal(headerHost)) return false;
+  // URL canonicalization accounts for an explicitly supplied default port.
+  try {
+    return hostMatches(new URL(`${protocol}//${headerHost}`).host, host);
+  } catch {
+    return false;
+  }
+}
 
 function splitHostPort(host: string): [string, string] {
   const lower = host.toLowerCase();
