@@ -10,7 +10,7 @@
   <img src="docs/demo.gif" alt="ClipLab 데모 — 작업 고르기, 시청 지속 CSV 입력·분석, 도입 이탈과 급락 구간 진단" width="960">
 </p>
 
-<p align="center"><sub>1/3 작업 고르기 → 2/3 시청 지속률 CSV·예시 데이터 입력 → 3/3 도입 이탈과 급락 구간 진단 (<a href="https://yt-growth-coach.vercel.app">공개 데모</a> 화면)</sub></p>
+<p align="center"><sub>1/3 작업 고르기 → 2/3 시청 지속률 CSV·예시 데이터 입력 → 3/3 도입 이탈과 급락 구간 진단 (<a href="https://yt-growth-coach.vercel.app">공개 데모</a> 화면 · 약 28초 · 1012×569)</sub></p>
 
 ## 화면 구성과 두 가지 사용 방법
 
