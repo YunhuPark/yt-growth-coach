@@ -67,7 +67,8 @@ it("supports Next's Docker wildcard URL only with a local Host on the same port"
       assert.equal(call("http://0.0.0.0:3000", method, {host, origin:`http://${host}`}).headers.get("x-middleware-next"), "1", host);
     }
   }
-  for (const headers of [{}, {host:"rebind.example:3000"}, {host:"localhost:3001"}, {host:"0.0.0.0:3000"}]) {
+  const rejectedHeaders: Record<string, string>[] = [{}, {host:"rebind.example:3000"}, {host:"localhost:3001"}, {host:"0.0.0.0:3000"}];
+  for (const headers of rejectedHeaders) {
     assert.equal(call("http://0.0.0.0:3000", "GET", headers).status,403,JSON.stringify(headers));
   }
   assert.equal(call("http://0.0.0.0:3000","POST",{host:"localhost:3000",origin:"http://rebind.example:3000"}).status,403);
