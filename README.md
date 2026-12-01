@@ -6,11 +6,9 @@
 - **공개 데모**(브라우저에서만 도는 시청 지속 분석과 소개 페이지): <https://yt-growth-coach.vercel.app>. 배포 방법은 "실행·배포"에 있습니다.
 - **구조와 규칙**: "코드 구조"(편집기·채널·공통의 경계를 린트가 지킴), `DESIGN.md`(화면 규칙).
 
-<p align="center">
-  <img src="docs/demo.gif" alt="ClipLab 데모 — 작업 고르기, 시청 지속 CSV 입력·분석, 도입 이탈과 급락 구간 진단" width="960">
-</p>
+https://github.com/user-attachments/assets/afb8f3d2-5267-4564-824f-ef904c6f58a3
 
-<p align="center"><sub>1/3 작업 고르기 → 2/3 시청 지속률 CSV·예시 데이터 입력 → 3/3 도입 이탈과 급락 구간 진단 (<a href="https://yt-growth-coach.vercel.app">공개 데모</a> 화면 · 약 28초 · 1012×569)</sub></p>
+<p align="center"><sub>1/3 작업 고르기 → 2/3 시청 지속률 CSV·예시 데이터 입력 → 3/3 도입 이탈과 급락 구간 진단 (<a href="https://yt-growth-coach.vercel.app">공개 데모</a> 화면 · 약 28초 · 1280×720)</sub></p>
 
 ## 화면 구성과 두 가지 사용 방법
 
