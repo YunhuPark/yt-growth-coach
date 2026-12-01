@@ -33,7 +33,7 @@ const RUN_STEPS = [
   "git clone https://github.com/YunhuPark/yt-growth-coach.git",
   "cd yt-growth-coach",
   "docker build -t cliplab .",
-  "docker run --rm -p 3000:3000 -v cliplab-data:/app/.data cliplab",
+  "docker run --rm -p 127.0.0.1:3000:3000 -v cliplab-data:/app/.data cliplab",
 ];
 
 /** How to run the whole tool on one's own computer; shown on the public demo, which only runs what needs no server. */
