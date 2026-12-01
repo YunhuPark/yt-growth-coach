@@ -61,3 +61,14 @@ it("keeps public demo refusal ahead of local authority checks", async () => {
   assert.equal(response.status, 403);
   assert.match((await response.json()).error, /공개 데모/);
 });
+it("supports Next's Docker wildcard URL only with a local Host on the same port", () => {
+  for (const host of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000"]) {
+    for (const method of ["GET", "POST"]) {
+      assert.equal(call("http://0.0.0.0:3000", method, {host, origin:`http://${host}`}).headers.get("x-middleware-next"), "1", host);
+    }
+  }
+  for (const headers of [{}, {host:"rebind.example:3000"}, {host:"localhost:3001"}, {host:"0.0.0.0:3000"}]) {
+    assert.equal(call("http://0.0.0.0:3000", "GET", headers).status,403,JSON.stringify(headers));
+  }
+  assert.equal(call("http://0.0.0.0:3000","POST",{host:"localhost:3000",origin:"http://rebind.example:3000"}).status,403);
+});

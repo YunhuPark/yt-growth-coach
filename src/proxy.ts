@@ -13,12 +13,13 @@ export function proxy(request: NextRequest) {
   }
   // A same-origin browser request can still come from an attacker-owned name
   // after DNS rebinding. Neither Host nor Origin may define our trusted names.
-  if (!hasLocalAuthority(request)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  const authority = localAuthority(request);
+  if (authority === null) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   // Local runs have no auth in front of the ~30 API routes. Binding the dev server to 127.0.0.1 keeps other
   // machines off it, but a page the user visits can still make a "simple" cross-site request (text/plain form
   // post, no preflight) to localhost:3000/api/collect and trigger the work even though it cannot read the reply.
   // So state-changing API calls must come from our own origin.
-  if (isStateChangingApiRequest(request) && !isSameOrigin(request)) {
+  if (isStateChangingApiRequest(request) && !isSameOrigin(request, authority)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   return NextResponse.next();
@@ -30,7 +31,7 @@ function isStateChangingApiRequest(request: NextRequest): boolean {
 }
 
 /** Browsers set `Sec-Fetch-Site` for every request, and `Origin` for anything that is not a same-origin GET. */
-function isSameOrigin(request: NextRequest): boolean {
+function isSameOrigin(request: NextRequest, authority: string): boolean {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return false;
   const origin = request.headers.get("origin");
@@ -41,24 +42,29 @@ function isSameOrigin(request: NextRequest): boolean {
   } catch {
     return false;
   }
-  return originUrl.protocol === request.nextUrl.protocol && hostMatches(originUrl.host, request.nextUrl.host);
+  return originUrl.protocol === request.nextUrl.protocol && hostMatches(originUrl.host, authority);
 }
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
 
-function hasLocalAuthority(request: NextRequest): boolean {
+function localAuthority(request: NextRequest): string | null {
   const { host, protocol } = request.nextUrl;
-  if (protocol !== "http:" && protocol !== "https:") return false;
+  if (protocol !== "http:" && protocol !== "https:") return null;
   const isLocal = (authority: string) => /^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(authority);
-  if (!isLocal(host)) return false;
+  // Next synthesizes the Proxy URL from its listener hostname. Docker's
+  // documented -H 0.0.0.0 therefore needs a separate, mandatory local Host.
+  const dockerListener = request.nextUrl.hostname === "0.0.0.0";
+  if (!isLocal(host) && !dockerListener) return null;
   const headerHost = request.headers.get("host");
-  if (headerHost === null) return true;
-  if (!isLocal(headerHost)) return false;
+  if (headerHost === null) return dockerListener ? null : host;
+  if (!isLocal(headerHost)) return null;
   // URL canonicalization accounts for an explicitly supplied default port.
   try {
-    return hostMatches(new URL(`${protocol}//${headerHost}`).host, host);
+    const local = new URL(`${protocol}//${headerHost}`);
+    const matches = dockerListener ? local.port === request.nextUrl.port : hostMatches(local.host, host);
+    return matches ? local.host : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
