@@ -37,13 +37,11 @@ type TokenResponse = {
 };
 
 async function tokenRequest(body: Record<string, string>): Promise<TokenResponse> {
-  const res = await fetch("https://oauth2.googleapis.com/token", {
+  return googleJson<TokenResponse>("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(body),
   });
-  if (!res.ok) throw new Error(`Google 토큰 요청 실패 (${res.status}): ${await res.text()}`);
-  return res.json();
 }
 
 export async function exchangeCode(code: string) {
@@ -90,15 +88,50 @@ export class GoogleApiError extends Error {
   }
 }
 
+// Never forward credentials to a redirect target or echo a provider/network
+// error body. Such text can contain keys, tokens or submitted OAuth fields.
+async function googleJson<T>(url: URL | string, init: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, redirect: "manual", cache: "no-store" });
+  } catch {
+    throw new GoogleApiError(502, "Google API에 연결하지 못했습니다. 다시 시도해 주세요.");
+  }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new GoogleApiError(res.status, `Google API 요청 실패 (${res.status})`);
+  }
+  try {
+    return await res.json() as T;
+  } catch {
+    throw new GoogleApiError(502, "Google API 응답을 읽지 못했습니다. 다시 시도해 주세요.");
+  }
+}
+
+const API_ORIGINS = new Set(["https://www.googleapis.com", "https://youtubeanalytics.googleapis.com"]);
+const credentialParam = (name: string) => /^(?:\$?key|access_token|oauth_token)$/i.test(name);
+
+function apiUrl(url: string): URL {
+  try {
+    const parsed = new URL(url);
+    if (!API_ORIGINS.has(parsed.origin) || parsed.username || parsed.password) throw new Error();
+    for (const name of [...parsed.searchParams.keys()]) if (credentialParam(name)) parsed.searchParams.delete(name);
+    parsed.hash = "";
+    return parsed;
+  } catch {
+    throw new GoogleApiError(400, "지원하지 않는 Google API 주소입니다.");
+  }
+}
+
 /** GET a Google API URL using the OAuth token (or an API key when allowed). */
 export async function gget<T>(
   url: string,
   params: Record<string, string | number | undefined>,
   opts: { allowApiKey?: boolean; preferApiKey?: boolean } = {},
 ): Promise<T> {
-  const u = new URL(url);
+  const u = apiUrl(url);
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== "") u.searchParams.set(k, String(v));
+    if (!credentialParam(k) && v !== undefined && v !== "") u.searchParams.set(k, String(v));
   }
   const headers: Record<string, string> = {};
   // Some endpoints (comments) reject the read-only OAuth scope; a plain API key works and avoids asking for broader access.
@@ -107,23 +140,19 @@ export async function gget<T>(
   if (!useKey) {
     try {
       token = await getAccessToken();
-    } catch (e) {
+    } catch {
       // A stored sign-in that Google no longer accepts (expired or revoked) must not break a read that an API key can do.
       if (!(opts.allowApiKey && process.env.YOUTUBE_API_KEY)) {
-        throw new GoogleApiError(401, `Google 로그인이 만료되었거나 취소되었습니다. 다시 로그인해 주세요. (${e instanceof Error ? e.message.slice(0, 160) : "토큰 갱신 실패"})`);
+        throw new GoogleApiError(401, "Google 로그인이 만료되었거나 취소되었습니다. 다시 로그인해 주세요.");
       }
     }
   }
-  if (useKey) u.searchParams.set("key", process.env.YOUTUBE_API_KEY!);
+  if (useKey) headers["X-Goog-Api-Key"] = process.env.YOUTUBE_API_KEY!;
   else if (token) headers.Authorization = `Bearer ${token}`;
   else if (opts.allowApiKey && process.env.YOUTUBE_API_KEY) {
-    u.searchParams.set("key", process.env.YOUTUBE_API_KEY);
+    headers["X-Goog-Api-Key"] = process.env.YOUTUBE_API_KEY;
   } else {
     throw new GoogleApiError(401, "YouTube 계정이 연결되지 않았습니다.");
   }
-  const res = await fetch(u, { headers, cache: "no-store" });
-  if (!res.ok) {
-    throw new GoogleApiError(res.status, `${u.pathname} 실패 (${res.status}): ${await res.text()}`);
-  }
-  return res.json();
+  return googleJson<T>(u, { headers });
 }
