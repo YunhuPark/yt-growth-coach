@@ -4,17 +4,36 @@ import path from "node:path";
 // Single-user, local-only storage. Tokens and settings live in .data/ (gitignored).
 const DIR = path.join(process.cwd(), ".data");
 
+/** Private POSIX storage, including legacy files. Windows uses its directory ACL. */
+async function managedPath(file: string, createDirectory: boolean): Promise<string> {
+  const target = path.join(DIR, file);
+  if (createDirectory) await fs.mkdir(DIR, { recursive: true, mode: 0o700 });
+  if (process.platform === "win32") return target;
+  // Do not chmod or write through a planted link into unrelated user files.
+  const directory = await fs.lstat(DIR);
+  if (!directory.isDirectory()) throw new Error("개인 저장소는 실제 폴더여야 합니다.");
+  await fs.chmod(DIR, 0o700);
+  try {
+    const entry = await fs.lstat(target);
+    if (!entry.isFile() || entry.nlink !== 1) throw new Error("개인 저장소는 링크가 없는 일반 JSON 파일만 사용할 수 있습니다.");
+    await fs.chmod(target, 0o600);
+  } catch (e) {
+    if (!createDirectory || (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  return target;
+}
+
 async function readJson<T>(file: string, fallback: T): Promise<T> {
   try {
-    return JSON.parse(await fs.readFile(path.join(DIR, file), "utf8")) as T;
+    return JSON.parse(await fs.readFile(await managedPath(file, false), "utf8")) as T;
   } catch {
     return fallback;
   }
 }
 
 async function writeJson(file: string, data: unknown) {
-  await fs.mkdir(DIR, { recursive: true });
-  await fs.writeFile(path.join(DIR, file), JSON.stringify(data, null, 2), "utf8");
+  const text = JSON.stringify(data, null, 2); // serialize before opening/truncating an existing file
+  await fs.writeFile(await managedPath(file, true), text, { encoding: "utf8", mode: 0o600 });
 }
 
 export type Tokens = {
@@ -26,7 +45,11 @@ export type Tokens = {
 export const loadTokens = () => readJson<Tokens | null>("tokens.json", null);
 export const saveTokens = (t: Tokens) => writeJson("tokens.json", t);
 export async function clearTokens() {
-  await fs.rm(path.join(DIR, "tokens.json"), { force: true });
+  try {
+    await fs.rm(await managedPath("tokens.json", false), { force: true });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
 }
 
 /** Weekly auto-preparation: the day (0 = Sunday) and hour (0-23, this computer's local time) to run. */
