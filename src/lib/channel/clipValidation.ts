@@ -17,13 +17,13 @@ export type Verdict = "insufficient" | "good" | "weak" | "none" | "inverse";
 export type Validation = {
   /** clips linked to an uploaded video */
   linked: number;
-  /** of those, the ones whose video already has a quality score (7+ days old) */
+  /** of those, unambiguous links with valid video and AI scores (7+ days old) */
   rated: number;
   pairs: ValidationPair[];
   /** Spearman rank correlation between AI score and actual score; null with fewer than 3 pairs or no spread on one side */
   rho: number | null;
   verdict: Verdict;
-  /** average actual score of the higher- and lower-AI-scored half; null below 4 pairs */
+  /** average actual score of the higher- and lower-AI-scored half; null below 4 pairs or when the split crosses a tie */
   halves: { high: number; low: number } | null;
 };
 
@@ -45,7 +45,7 @@ export function ranks(xs: number[]): number[] {
 
 /** Spearman's rho (Pearson correlation of the ranks); null when either side has no variation or fewer than 3 points. */
 export function spearman(xs: number[], ys: number[]): number | null {
-  if (xs.length !== ys.length || xs.length < 3) return null;
+  if (xs.length !== ys.length || xs.length < 3 || !xs.every(Number.isFinite) || !ys.every(Number.isFinite)) return null;
   const a = ranks(xs);
   const b = ranks(ys);
   const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / v.length;
@@ -69,17 +69,29 @@ export type VideoPerf = { id: string; title: string; score: number | null; views
 export function validateClips(clips: ClipLink[], videos: VideoPerf[]): Validation {
   const byId = new Map(videos.map((v) => [v.id, v]));
   const linkedClips = clips.filter((c) => c.videoId);
+  const counts = (ids: string[]) => {
+    const result = new Map<string, number>();
+    for (const id of ids) result.set(id, (result.get(id) ?? 0) + 1);
+    return result;
+  };
+  const videoCounts = counts(videos.map((v) => v.id));
+  const linkCounts = counts(linkedClips.map((c) => c.videoId!));
+  const clipCounts = counts(clips.map((c) => c.id));
   const pairs: ValidationPair[] = [];
   for (const c of linkedClips) {
     const v = byId.get(c.videoId!);
-    if (!v || v.score === null) continue;
+    // Ambiguous records are excluded rather than choosing an arbitrary winner.
+    if (!v || videoCounts.get(v.id) !== 1 || linkCounts.get(v.id) !== 1 || clipCounts.get(c.id) !== 1) continue;
+    if (!Number.isFinite(c.aiScore) || c.aiScore < 1 || c.aiScore > 10) continue;
+    if (v.score === null || !Number.isFinite(v.score) || v.score < 0 || v.score > 100) continue;
+    if (!Number.isFinite(v.viewsPerDay) || v.viewsPerDay < 0) continue;
     pairs.push({
       clipId: c.id,
       title: c.title,
       videoId: v.id,
       videoTitle: v.title,
       aiScore: c.aiScore,
-      actual: Math.round(v.score),
+      actual: v.score,
       viewsPerDay: Math.round(v.viewsPerDay),
     });
   }
@@ -93,15 +105,19 @@ export function validateClips(clips: ClipLink[], videos: VideoPerf[]): Validatio
     const sorted = [...pairs].sort((a, b) => b.aiScore - a.aiScore);
     const h = Math.floor(sorted.length / 2);
     const avg = (xs: ValidationPair[]) => Math.round(xs.reduce((s, p) => s + p.actual, 0) / xs.length);
-    halves = { high: avg(sorted.slice(0, h)), low: avg(sorted.slice(sorted.length - h)) };
+    // Do not split equal AI scores across the two groups (or the omitted middle).
+    if (sorted[h - 1].aiScore > sorted[h].aiScore &&
+        sorted[sorted.length - h - 1].aiScore > sorted[sorted.length - h].aiScore) {
+      halves = { high: avg(sorted.slice(0, h)), low: avg(sorted.slice(sorted.length - h)) };
+    }
   }
   return { linked: linkedClips.length, rated: pairs.length, pairs, rho, verdict, halves };
 }
 
 export const VERDICT_TEXT: Record<Verdict, string> = {
-  insufficient: `아직 비교할 영상이 부족합니다. 점수가 매겨진(업로드 7일 이상) 연결 영상이 ${MIN_PAIRS}개 이상 쌓이면 판단합니다.`,
-  good: "AI 점수가 높았던 쇼츠가 실제로도 잘 나오는 편입니다. 후보를 고를 때 점수를 참고해도 좋습니다.",
-  weak: "AI 점수와 실제 성과가 약하게 맞습니다. 점수는 참고만 하고 직접 판단을 더 믿으세요.",
-  none: "AI 점수와 실제 성과 사이에 뚜렷한 관계가 없습니다. 점수에 의존하지 마세요.",
-  inverse: "AI 점수가 높은 쇼츠가 오히려 성과가 낮았습니다. 점수를 믿지 말고, 표본이 쌓일 때까지 직접 판단하세요.",
+  insufficient: `유효한 연결 영상이 ${MIN_PAIRS}개 미만이거나 점수 변동이 없어 탐색적 상관을 판단할 수 없습니다.`,
+  good: "현재 표본에서 양의 순위 상관이 관찰됩니다(탐색적 결과). 예측 성능이나 인과관계를 입증하지 않습니다.",
+  weak: "현재 표본에서 약한 양의 순위 상관이 관찰됩니다. 탐색적 결과입니다.",
+  none: "현재 표본에서 뚜렷한 순위 상관이 관찰되지 않습니다. 관계가 없다는 증거는 아닙니다.",
+  inverse: "현재 표본에서 음의 순위 상관이 관찰됩니다. 탐색적 결과이며 추가 검증이 필요합니다.",
 };
